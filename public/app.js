@@ -3,6 +3,7 @@ const elements = {
   statusText: document.querySelector("#statusText"),
   startButton: document.querySelector("#startButton"),
   pauseButton: document.querySelector("#pauseButton"),
+  checkReminder: document.querySelector("#checkReminder"),
   conversation: document.querySelector("#conversation"),
   chatForm: document.querySelector("#chatForm"),
   chatInput: document.querySelector("#chatInput"),
@@ -597,11 +598,11 @@ function updateNotifyHint() {
 }
 
 async function proactiveCheck(force = false) {
-  if (!started || paused || isQuietNow()) return;
+  if ((!started && !force) || paused || isQuietNow()) return;
   const now = Date.now();
   const intervalMs = settings.intervalMinutes * 60 * 1000;
   if (!force && now - lastProactiveAt < intervalMs) return;
-  if (now - lastSpokenAt < 10 * 60 * 1000) return;
+  if (!force && now - lastSpokenAt < 10 * 60 * 1000) return;
   lastProactiveAt = now;
 
   let reminder = null;
@@ -621,8 +622,8 @@ async function proactiveCheck(force = false) {
     return;
   }
 
-  // 同一情况在 2 小时内不重复播报，避免刷屏。
-  if (lastAnnounce && lastAnnounce.key === reminder.key && now - lastAnnounce.at < 2 * 60 * 60 * 1000) {
+  // 同一情况在 2 小时内不重复播报，避免刷屏；手动“试一次提醒”不受此限制。
+  if (!force && lastAnnounce && lastAnnounce.key === reminder.key && now - lastAnnounce.at < 2 * 60 * 60 * 1000) {
     return;
   }
   lastAnnounce = { key: reminder.key, at: now };
@@ -670,6 +671,7 @@ function togglePause() {
 
 elements.startButton.addEventListener("click", startAssistant);
 elements.pauseButton.addEventListener("click", togglePause);
+elements.checkReminder.addEventListener("click", () => proactiveCheck(true));
 elements.taskForm.addEventListener("submit", addTask);
 elements.planForm.addEventListener("submit", generatePlan);
 elements.chatForm.addEventListener("submit", (event) => {
