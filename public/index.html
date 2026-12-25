@@ -112,7 +112,40 @@
             <button type="submit">加入计划</button>
           </form>
         </details>
+
+        <details class="task-create plan-box">
+          <summary>AI 拆解学习目标（先预览，再确认）</summary>
+          <form id="planForm">
+            <label>
+              学习目标
+              <input id="planGoal" maxlength="120" required placeholder="例如：三天后考高数，帮我安排复习">
+            </label>
+            <button type="submit">生成学习计划</button>
+          </form>
+          <p class="question-hint" id="planHint">
+            模型模式下会调用所配置的接口；未配置模型时用本地模板生成。生成结果不会自动写入，确认后才加入任务列表。
+          </p>
+          <div class="plan-preview" id="planPreview" hidden></div>
+        </details>
       </article>
+    </section>
+
+    <section class="stats-section" aria-labelledby="stats-title">
+      <div class="panel-head">
+        <div>
+          <p class="panel-kicker">学习数据</p>
+          <h2 id="stats-title">用真实记录看进度</h2>
+        </div>
+        <span class="review-window">近 7 天</span>
+      </div>
+      <div class="stats-cards">
+        <div><strong id="statToday">0</strong><span>今日完成</span></div>
+        <div><strong id="statRate">0%</strong><span>累计完成率</span></div>
+        <div><strong id="statOverdue">0</strong><span>逾期任务</span></div>
+        <div><strong id="statDueReview">0</strong><span>今日到期复习</span></div>
+      </div>
+      <div class="stats-bars" id="statsBars" aria-label="近 7 天每日完成任务数"></div>
+      <p class="stats-suggestion" id="statsSuggestion">加载中…</p>
     </section>
 
     <section class="knowledge" aria-labelledby="knowledge-title">

@@ -17,6 +17,10 @@ const elements = {
   quietEnd: document.querySelector("#quietEnd"),
   voiceSetting: document.querySelector("#voiceSetting"),
   shareTasksSetting: document.querySelector("#shareTasksSetting"),
+  planForm: document.querySelector("#planForm"),
+  planGoal: document.querySelector("#planGoal"),
+  planHint: document.querySelector("#planHint"),
+  planPreview: document.querySelector("#planPreview"),
   modeBadge: document.querySelector("#modeBadge"),
   signal: document.querySelector(".signal"),
   quickPrompts: document.querySelectorAll("[data-prompt]"),
@@ -42,6 +46,12 @@ const elements = {
   masteryList: document.querySelector("#masteryList"),
   reviewProgress: document.querySelector("#reviewProgress"),
   exportReport: document.querySelector("#exportReport"),
+  statToday: document.querySelector("#statToday"),
+  statRate: document.querySelector("#statRate"),
+  statOverdue: document.querySelector("#statOverdue"),
+  statDueReview: document.querySelector("#statDueReview"),
+  statsBars: document.querySelector("#statsBars"),
+  statsSuggestion: document.querySelector("#statsSuggestion"),
 };
 
 const storageKey = "xiaogui-settings-v1";
@@ -58,11 +68,13 @@ let knowledgeQuestions = [];
 let reviewData = null;
 let currentReviewCard = null;
 let reviewRevealed = false;
+let planTasks = [];
 let settings = loadSettings();
 let started = false;
 let paused = false;
 let lastProactiveAt = 0;
 let lastSpokenAt = 0;
+let lastAnnounce = null;
 let timer = null;
 
 function loadSettings() {
@@ -187,6 +199,7 @@ function renderTasks() {
     elements.taskList.append(empty);
   }
   renderReview();
+  loadStats();
 }
 
 function renderReview() {
@@ -310,6 +323,101 @@ async function removeTask(id) {
   if (!response.ok) return;
   tasks = tasks.filter((task) => task.id !== id);
   renderTasks();
+}
+
+function renderPlanPreview(payload) {
+  planTasks = (payload.tasks || []).map((task) => ({ ...task, selected: true }));
+  elements.planPreview.hidden = false;
+  elements.planPreview.replaceChildren();
+
+  const meta = document.createElement("p");
+  meta.className = "question-hint";
+  meta.textContent = `${payload.source === "model" ? "模型生成" : "本地模板"} · ${payload.summary || ""}${payload.warning ? "（" + payload.warning + "）" : ""}`;
+  elements.planPreview.append(meta);
+
+  planTasks.forEach((task, index) => {
+    const row = document.createElement("label");
+    row.className = "plan-row";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = true;
+    box.addEventListener("change", () => {
+      planTasks[index].selected = box.checked;
+    });
+    const text = document.createElement("span");
+    const date = task.dueAt ? formatter().format(new Date(task.dueAt)) : "未设截止";
+    text.textContent = `${task.title}（${date} · ${task.priority}）`;
+    row.append(box, text);
+    elements.planPreview.append(row);
+  });
+
+  const actions = document.createElement("div");
+  actions.className = "plan-actions";
+  const confirm = document.createElement("button");
+  confirm.type = "button";
+  confirm.textContent = "确认加入选中的任务";
+  confirm.addEventListener("click", confirmPlan);
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "取消";
+  cancel.addEventListener("click", () => {
+    planTasks = [];
+    elements.planPreview.hidden = true;
+  });
+  actions.append(confirm, cancel);
+  elements.planPreview.append(actions);
+}
+
+async function generatePlan(event) {
+  event.preventDefault();
+  const goal = elements.planGoal.value.trim();
+  if (!goal) return;
+  elements.planHint.textContent = "正在生成计划…";
+  try {
+    const response = await fetch("/api/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ goal }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "生成失败");
+    renderPlanPreview(data);
+    elements.planHint.textContent =
+      "生成结果只是建议：勾选需要的任务，点“确认加入选中的任务”才会写入任务列表。";
+  } catch (error) {
+    elements.planHint.textContent = `计划生成失败：${error.message}`;
+  }
+}
+
+async function confirmPlan() {
+  const chosen = planTasks.filter((task) => task.selected);
+  if (chosen.length === 0) return;
+  const response = await fetch("/api/tasks/batch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      tasks: chosen.map((task) => ({
+        title: task.title,
+        dueAt: task.dueAt,
+        priority: task.priority,
+        notes: task.notes,
+      })),
+    }),
+  });
+  if (!response.ok) {
+    elements.planHint.textContent = "任务没有保存成功，请稍后再试。";
+    return;
+  }
+  const data = await response.json();
+  tasks.push(...(data.tasks || []));
+  renderTasks();
+  planTasks = [];
+  elements.planPreview.hidden = true;
+  elements.planGoal.value = "";
+  elements.planHint.textContent = "已加入任务列表。";
+  const message = `已按你的确认加入 ${data.tasks.length} 项学习任务。`;
+  addMessage("assistant", message);
+  speak(message);
 }
 
 async function addQuestion(text, source = "手动添加") {
@@ -488,7 +596,7 @@ function updateNotifyHint() {
   hint.textContent = "点击“启动小轨”可开启桌面通知，切到其他窗口也能收到提醒；语音播报需要页面保持在前台。";
 }
 
-function proactiveCheck(force = false) {
+async function proactiveCheck(force = false) {
   if (!started || paused || isQuietNow()) return;
   const now = Date.now();
   const intervalMs = settings.intervalMinutes * 60 * 1000;
@@ -496,28 +604,29 @@ function proactiveCheck(force = false) {
   if (now - lastSpokenAt < 10 * 60 * 1000) return;
   lastProactiveAt = now;
 
-  const next = nextTask();
-  if (!next) {
-    announce("现在的任务都完成了。可以休息一会儿，或者给今天写一句复盘。");
+  let reminder = null;
+  try {
+    const response = await fetch("/api/reminder");
+    if (response.ok) reminder = await response.json();
+  } catch {
+    // 服务暂时不可用时保持安静，等下一次检查。
     return;
   }
 
-  const due = next.dueAt ? new Date(next.dueAt).getTime() : null;
-  if (due && due < now) {
-    announce(
-      `有一项任务已经超过截止时间：${next.title}。先判断是继续完成，还是重新安排。`,
-      "任务已逾期",
-    );
+  if (!reminder || !reminder.text) {
+    if (!lastAnnounce || lastAnnounce.key !== "done") {
+      lastAnnounce = { key: "done", at: now };
+      announce("现在的任务都完成了。可以休息一会儿，或者给今天写一句复盘。", "任务完成");
+    }
     return;
   }
-  if (due && due - now <= 60 * 60 * 1000) {
-    announce(
-      `下一项任务是${next.title}，不到一小时就到期。先完成一个最小步骤。`,
-      "一小时内到期",
-    );
+
+  // 同一情况在 2 小时内不重复播报，避免刷屏。
+  if (lastAnnounce && lastAnnounce.key === reminder.key && now - lastAnnounce.at < 2 * 60 * 60 * 1000) {
     return;
   }
-  announce(`我现在提醒你一次：下一项是${next.title}。要不要先做二十五分钟？`);
+  lastAnnounce = { key: reminder.key, at: now };
+  announce(reminder.text, reminder.title || "小轨提醒");
 }
 
 function setStarted(value) {
@@ -562,6 +671,7 @@ function togglePause() {
 elements.startButton.addEventListener("click", startAssistant);
 elements.pauseButton.addEventListener("click", togglePause);
 elements.taskForm.addEventListener("submit", addTask);
+elements.planForm.addEventListener("submit", generatePlan);
 elements.chatForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const message = elements.chatInput.value.trim();
@@ -675,6 +785,40 @@ function renderReviewStation() {
   elements.reviewShow.textContent = reviewRevealed ? "收起答案" : "显示答案";
 }
 
+async function loadStats() {
+  try {
+    const response = await fetch("/api/stats");
+    if (!response.ok) return;
+    renderStats(await response.json());
+  } catch {
+    // 统计只是辅助展示，失败不打断主流程。
+  }
+}
+
+function renderStats(stats) {
+  elements.statToday.textContent = String(stats.today?.completed ?? 0);
+  elements.statRate.textContent = `${stats.totals?.completionRate ?? 0}%`;
+  elements.statOverdue.textContent = String(stats.totals?.overdue ?? 0);
+  elements.statDueReview.textContent = String(stats.review?.due ?? 0);
+  elements.statsBars.replaceChildren();
+  const days = stats.last7 || [];
+  const max = Math.max(1, ...days.map((day) => day.completed));
+  for (const day of days) {
+    const col = document.createElement("div");
+    col.className = "stats-bar";
+    col.title = `${day.date}：完成 ${day.completed} 项`;
+    const value = document.createElement("span");
+    value.textContent = String(day.completed);
+    const bar = document.createElement("i");
+    bar.style.height = `${Math.round((day.completed / max) * 100)}%`;
+    const label = document.createElement("small");
+    label.textContent = day.label;
+    col.append(value, bar, label);
+    elements.statsBars.append(col);
+  }
+  elements.statsSuggestion.textContent = stats.suggestion || "";
+}
+
 async function loadReview() {
   try {
     const response = await fetch("/api/review");
@@ -702,6 +846,7 @@ async function submitReview(knew) {
   currentReviewCard = pickDueCard();
   reviewRevealed = false;
   renderReviewStation();
+  loadStats();
   const message = knew
     ? `已记录：${card.topic} “会了”，下次复习按等级顺延。`
     : `已记录：${card.topic} “不太熟”，这张卡今天会再出现。`;
@@ -769,3 +914,4 @@ loadTasks().catch((error) => {
 loadReview().catch((error) => {
   addMessage("assistant", `复习数据读取失败：${error.message}`);
 });
+loadStats();

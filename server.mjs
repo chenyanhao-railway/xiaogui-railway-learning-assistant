@@ -6,6 +6,9 @@ import { fileURLToPath } from "node:url";
 
 import { compose, loadKnowledge, retrieve } from "./knowledge.mjs";
 import { buildReport, buildReviewView, nextReview } from "./review.mjs";
+import { buildLocalPlan, buildPlanMessages, normalizeTasks, parsePlanOutput } from "./plan.mjs";
+import { buildReminder } from "./reminder.mjs";
+import { buildStats } from "./stats.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, "public");
@@ -259,7 +262,7 @@ function localAnswer(message, tasks) {
   };
 }
 
-async function modelReply(message, tasks) {
+async function callModel(messages, options = {}) {
   const apiKey = process.env.LLM_API_KEY;
   if (!apiKey) return null;
 
@@ -276,24 +279,30 @@ async function modelReply(message, tasks) {
     },
     body: JSON.stringify({
       model,
-      temperature: 0.6,
-      max_tokens: 500,
-      messages: [
-        {
-          role: "system",
-          content:
-            "你是小轨，一名面向高速铁路线路工学习者的学习助手。回答用自然中文，优先给出一个可执行的学习步骤。不要编造用户经历，不要替代正式作业规程、课程或教师判断，不生成危险作业指令。用户待办如下：" +
-            JSON.stringify(tasks),
-        },
-        { role: "user", content: cleanText(message, 2000) },
-      ],
+      temperature: options.temperature ?? 0.6,
+      max_tokens: options.maxTokens ?? 500,
+      messages,
     }),
   });
   if (!response.ok) {
     throw new Error(`模型接口返回 ${response.status}`);
   }
   const result = await response.json();
-  return cleanText(result?.choices?.[0]?.message?.content, 2000) || null;
+  return cleanText(result?.choices?.[0]?.message?.content, options.maxResultLength ?? 2000) || null;
+}
+
+async function modelReply(message, tasks) {
+  const apiKey = process.env.LLM_API_KEY;
+  if (!apiKey) return null;
+  return callModel([
+    {
+      role: "system",
+      content:
+        "你是小轨，一名面向高速铁路线路工学习者的学习助手。回答用自然中文，优先给出一个可执行的学习步骤。不要编造用户经历，不要替代正式作业规程、课程或教师判断，不生成危险作业指令。用户待办如下：" +
+        JSON.stringify(tasks),
+    },
+    { role: "user", content: cleanText(message, 2000) },
+  ]);
 }
 
 async function handleApi(request, response, url) {
@@ -320,6 +329,70 @@ async function handleApi(request, response, url) {
     state.tasks.push(task);
     await writeState(state);
     return sendJson(response, 201, task);
+  }
+
+  if (url.pathname === "/api/tasks/batch" && request.method === "POST") {
+    const body = await readJsonBody(request);
+    const list = Array.isArray(body.tasks) ? body.tasks.slice(0, 20) : [];
+    if (list.length === 0) return sendJson(response, 400, { error: "没有要加入的任务" });
+    const state = await readState();
+    const created = [];
+    for (const item of list) {
+      const title = cleanText(item?.title, 100);
+      if (!title) continue;
+      let dueAt = null;
+      if (item?.dueAt) {
+        const due = new Date(item.dueAt);
+        if (!Number.isNaN(due.getTime())) dueAt = due.toISOString();
+      }
+      const task = {
+        id: crypto.randomUUID(),
+        title,
+        dueAt,
+        priority: ["高", "中", "低"].includes(item?.priority) ? item.priority : "中",
+        notes: cleanText(item?.notes, 300),
+        completed: false,
+        createdAt: new Date().toISOString(),
+      };
+      state.tasks.push(task);
+      created.push(task);
+    }
+    if (created.length === 0) return sendJson(response, 400, { error: "任务格式不正确" });
+    await writeState(state);
+    return sendJson(response, 201, { tasks: created });
+  }
+
+  if (url.pathname === "/api/plan" && request.method === "POST") {
+    const body = await readJsonBody(request);
+    const goal = cleanText(body.goal, 120);
+    if (!goal) return sendJson(response, 400, { error: "请先输入学习目标" });
+    const now = new Date();
+    if (process.env.LLM_API_KEY) {
+      try {
+        const raw = await callModel(buildPlanMessages(goal, now), {
+          maxTokens: 900,
+          maxResultLength: 6000,
+        });
+        if (raw) {
+          const tasks = parsePlanOutput(raw, now);
+          if (tasks.length > 0) {
+            return sendJson(response, 200, {
+              goal,
+              source: "model",
+              summary: `模型生成了 ${tasks.length} 项任务，确认后再加入任务列表。`,
+              tasks,
+            });
+          }
+        }
+      } catch (error) {
+        const local = buildLocalPlan(goal, now);
+        return sendJson(response, 200, {
+          ...local,
+          warning: `模型返回无法使用，已改用本地模板（${error.message}）`,
+        });
+      }
+    }
+    return sendJson(response, 200, buildLocalPlan(goal, now));
   }
 
   const taskMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)$/);
@@ -394,6 +467,18 @@ async function handleApi(request, response, url) {
     state.knowledgeQuestions.splice(index, 1);
     await writeState(state);
     return sendJson(response, 200, { ok: true });
+  }
+
+  if (url.pathname === "/api/stats" && request.method === "GET") {
+    const state = await readState();
+    const reviewView = buildReviewView(knowledge, state);
+    return sendJson(response, 200, buildStats(state, reviewView));
+  }
+
+  if (url.pathname === "/api/reminder" && request.method === "GET") {
+    const state = await readState();
+    const reminder = buildReminder(state.tasks, Date.now());
+    return sendJson(response, 200, reminder || { key: null, title: "", text: "", stats: null });
   }
 
   if (url.pathname === "/api/review" && request.method === "GET") {
