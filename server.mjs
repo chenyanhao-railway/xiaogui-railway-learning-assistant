@@ -408,6 +408,18 @@ async function handleApi(request, response, url) {
     if (typeof body.title === "string" && cleanText(body.title, 100)) {
       task.title = cleanText(body.title, 100);
     }
+    if (body.dueAt === null || body.dueAt === "") {
+      task.dueAt = null;
+    } else if (typeof body.dueAt === "string") {
+      const due = new Date(body.dueAt);
+      if (Number.isNaN(due.getTime())) {
+        return sendJson(response, 400, { error: "截止时间格式不正确" });
+      }
+      task.dueAt = due.toISOString();
+    }
+    if (["高", "中", "低"].includes(body.priority)) {
+      task.priority = body.priority;
+    }
     await writeState(state);
     return sendJson(response, 200, task);
   }

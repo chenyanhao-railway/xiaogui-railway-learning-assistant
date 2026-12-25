@@ -348,6 +348,25 @@ AI建议把待核实问题作为独立本地数据保存，并让学习卡通过
 - 实测：默认状态返回 `today=0, rate=0%, overdue=0, dueReview=14` 与“先花 5 分钟过 14 张到期复习卡”的建议。
 - 待提交：`feat: AI plan breakdown, reminder decision engine and learning stats`。
 
+## 迭代十一（Day 3 可选）：任务卡片“调整”截止时间与优先级
+
+### 本轮真实目标
+
+提醒文案里写了“可在任务卡片里调整截止时间”，但页面没有入口——补上这个缺口，让“逾期→改期→提醒变化”的闭环可演示。
+
+### 复现提示词
+
+```text
+给任务卡片加“调整”按钮：展开后可改截止时间（datetime-local）与优先级（高/中/低），保存调用 PATCH /api/tasks/:id；服务端 PATCH 增加 dueAt（ISO/null，非法返回 400）与 priority（高/中/低）；不删除已有功能。
+```
+
+### 落地结果
+
+- `server.mjs`：`PATCH /api/tasks/:id` 支持 `dueAt`、`priority`；
+- `public/app.js`：新增 `toLocalInputValue`、`updateTask`，任务卡片加“调整”按钮与内联编辑器；
+- `public/styles.css`：`.task-actions`、`.task-edit`、`.task-editor`；
+- 实测：PATCH 改截止时间/优先级成功；`dueAt=null` 清空；非法日期返回 400。
+
 ## 仍需本人完成的证据
 
 以下内容必须在录屏中真实展示，不能只写文字：

@@ -160,6 +160,30 @@ function nextTask() {
   return pendingTasks()[0] || null;
 }
 
+function toLocalInputValue(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+async function updateTask(id, changes) {
+  const response = await fetch(`/api/tasks/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  if (!response.ok) {
+    addMessage("assistant", "任务更新没有成功，请稍后再试。");
+    return;
+  }
+  const updated = await response.json();
+  tasks = tasks.map((item) => (item.id === updated.id ? updated : item));
+  renderTasks();
+  addMessage("assistant", `已更新任务：${updated.title}（${updated.priority}优先级 · ${describeTask(updated)}）。`);
+}
+
 function renderTasks() {
   elements.taskList.replaceChildren();
   const ordered = [...tasks].sort((a, b) => Number(a.completed) - Number(b.completed));
@@ -182,6 +206,46 @@ function renderTasks() {
     detail.textContent = `${task.priority}优先级 · ${describeTask(task)}`;
     content.append(title, detail);
 
+    const editor = document.createElement("div");
+    editor.className = "task-editor";
+    editor.hidden = true;
+    const dueInput = document.createElement("input");
+    dueInput.type = "datetime-local";
+    dueInput.value = toLocalInputValue(task.dueAt);
+    dueInput.setAttribute("aria-label", `截止时间 ${task.title}`);
+    const prioritySelect = document.createElement("select");
+    prioritySelect.setAttribute("aria-label", `优先级 ${task.title}`);
+    for (const level of ["高", "中", "低"]) {
+      const option = document.createElement("option");
+      option.value = level;
+      option.textContent = level;
+      if (task.priority === level) option.selected = true;
+      prioritySelect.append(option);
+    }
+    const save = document.createElement("button");
+    save.type = "button";
+    save.textContent = "保存";
+    save.addEventListener("click", () => {
+      updateTask(task.id, { dueAt: dueInput.value || null, priority: prioritySelect.value });
+    });
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "取消";
+    cancel.addEventListener("click", () => {
+      editor.hidden = true;
+    });
+    editor.append(dueInput, prioritySelect, save, cancel);
+    content.append(editor);
+
+    const edit = document.createElement("button");
+    edit.className = "task-edit";
+    edit.type = "button";
+    edit.setAttribute("aria-label", `调整 ${task.title}`);
+    edit.textContent = "调整";
+    edit.addEventListener("click", () => {
+      editor.hidden = !editor.hidden;
+    });
+
     const remove = document.createElement("button");
     remove.className = "task-remove";
     remove.type = "button";
@@ -189,7 +253,11 @@ function renderTasks() {
     remove.textContent = "×";
     remove.addEventListener("click", () => removeTask(task.id));
 
-    item.append(checkbox, content, remove);
+    const actions = document.createElement("div");
+    actions.className = "task-actions";
+    actions.append(edit, remove);
+
+    item.append(checkbox, content, actions);
     elements.taskList.append(item);
   }
 
