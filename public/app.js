@@ -16,6 +16,7 @@ const elements = {
   quietStart: document.querySelector("#quietStart"),
   quietEnd: document.querySelector("#quietEnd"),
   voiceSetting: document.querySelector("#voiceSetting"),
+  shareTasksSetting: document.querySelector("#shareTasksSetting"),
   modeBadge: document.querySelector("#modeBadge"),
   signal: document.querySelector(".signal"),
   quickPrompts: document.querySelectorAll("[data-prompt]"),
@@ -49,6 +50,7 @@ const defaultSettings = {
   quietStart: "23:00",
   quietEnd: "07:00",
   voiceEnabled: true,
+  shareTasksWithModel: false,
 };
 
 let tasks = [];
@@ -80,6 +82,7 @@ function syncSettingsToControls() {
   elements.quietStart.value = settings.quietStart;
   elements.quietEnd.value = settings.quietEnd;
   elements.voiceSetting.checked = settings.voiceEnabled;
+  elements.shareTasksSetting.checked = settings.shareTasksWithModel;
 }
 
 function timeValue(date) {
@@ -113,10 +116,27 @@ function describeTask(task) {
   return formatter().format(date);
 }
 
+const PRIORITY_RANK = { 高: 0, 中: 1, 低: 2 };
+
+/** 紧急程度：3 逾期、2 一天内到期、1 其他（与 Day 3 的决策引擎共用口径）。 */
+function taskUrgency(task, now = Date.now()) {
+  if (!task.dueAt) return 1;
+  const due = new Date(task.dueAt).getTime();
+  if (!Number.isFinite(due)) return 1;
+  if (due < now) return 3;
+  if (due - now <= 24 * 60 * 60 * 1000) return 2;
+  return 1;
+}
+
 function pendingTasks() {
+  const now = Date.now();
   return tasks
     .filter((task) => !task.completed)
     .sort((a, b) => {
+      const urgencyDiff = taskUrgency(b, now) - taskUrgency(a, now);
+      if (urgencyDiff !== 0) return urgencyDiff;
+      const priorityDiff = (PRIORITY_RANK[a.priority] ?? 1) - (PRIORITY_RANK[b.priority] ?? 1);
+      if (priorityDiff !== 0) return priorityDiff;
       const aTime = a.dueAt ? new Date(a.dueAt).getTime() : Infinity;
       const bTime = b.dueAt ? new Date(b.dueAt).getTime() : Infinity;
       return aTime - bTime;
@@ -402,7 +422,10 @@ async function ask(message) {
   const response = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message, tasks }),
+    body: JSON.stringify({
+      message,
+      tasks: settings.shareTasksWithModel ? tasks : [],
+    }),
   });
   const result = await response.json();
   const text = result.text || result.error || "我暂时没有回应。";
@@ -732,6 +755,10 @@ elements.voiceSetting.addEventListener("change", () => {
   settings.voiceEnabled = elements.voiceSetting.checked;
   saveSettings();
   if (!settings.voiceEnabled && "speechSynthesis" in window) speechSynthesis.cancel();
+});
+elements.shareTasksSetting.addEventListener("change", () => {
+  settings.shareTasksWithModel = elements.shareTasksSetting.checked;
+  saveSettings();
 });
 
 syncSettingsToControls();
