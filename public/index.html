@@ -45,9 +45,9 @@
           起道拨道和冬季作业安全组织学习任务，并在合适时间主动提醒。
         </p>
         <div class="hero-chips" aria-label="作品特点">
-          <span>本地优先</span>
+          <span id="chipMode">本地优先</span>
           <span>离线回退</span>
-          <span>可解释依据</span>
+          <span id="chipKnowledge">14 条知识</span>
           <span>间隔重复</span>
         </div>
         <div class="hero-actions">
@@ -146,6 +146,37 @@
       </article>
     </section>
 
+    <section class="focus-section" id="focus" aria-labelledby="focus-title">
+      <div class="panel-head">
+        <div>
+          <p class="panel-kicker">专注块</p>
+          <h2 id="focus-title">一次只做眼前这一项</h2>
+        </div>
+        <span class="review-window" id="focusState">待开始</span>
+      </div>
+      <p class="question-hint" id="focusTask">当前任务：—</p>
+      <div class="focus-body">
+        <div class="focus-ring" id="focusRing" aria-hidden="true">
+          <span class="focus-time" id="focusTime">25:00</span>
+        </div>
+        <div class="focus-side">
+          <div class="focus-actions">
+            <label class="sr-only" for="focusMinutes">专注时长</label>
+            <select id="focusMinutes" aria-label="专注时长">
+              <option value="1">1 分钟（热身）</option>
+              <option value="15">15 分钟</option>
+              <option value="25" selected>25 分钟</option>
+              <option value="45">45 分钟</option>
+            </select>
+            <button class="button primary" id="focusStart" type="button">开始专注</button>
+            <button class="button quiet" id="focusStop" type="button">结束</button>
+          </div>
+          <p class="question-hint" id="focusToday">今日专注 0 分钟 · 0 次</p>
+          <p class="question-hint">专注结束后自动记入学习数据；结束前可随时停止，不写入记录。</p>
+        </div>
+      </div>
+    </section>
+
     <section class="stats-section" id="stats" aria-labelledby="stats-title">
       <div class="panel-head">
         <div>
@@ -229,6 +260,7 @@
           <span class="question-hint" id="reviewProgress">已学 0 / 0</span>
           <button type="button" class="knowledge-action" id="exportReport">导出学习周报（Markdown）</button>
         </div>
+        <p class="question-hint" id="weakPoints"></p>
       </div>
 
       <div class="review-board">
@@ -304,6 +336,23 @@
           <input id="shareTasksSetting" type="checkbox">
           <span class="toggle" aria-hidden="true"></span>
         </label>
+        <label class="setting">
+          <span>语音语速</span>
+          <select id="voiceRateSetting">
+            <option value="0.9">慢一点</option>
+            <option value="1" selected>标准</option>
+            <option value="1.15">快一点</option>
+          </select>
+        </label>
+        <label class="setting toggle-setting">
+          <span>提示音</span>
+          <input id="soundSetting" type="checkbox" checked>
+          <span class="toggle" aria-hidden="true"></span>
+        </label>
+        <label class="setting">
+          <span>语音试听</span>
+          <button class="button quiet" id="voiceTest" type="button">试听</button>
+        </label>
       </div>
       <p class="privacy-note">
         任务保存在本机。可选模型接口只由本地服务器读取密钥。
@@ -316,6 +365,8 @@
       <span>小轨 · 线路工学习助手</span>
       <span>一次只提醒一件事</span>
     </footer>
+
+    <button class="to-top" id="toTop" type="button" aria-label="回到顶部">↑</button>
   </main>
 
   <script src="/app.js" defer></script>

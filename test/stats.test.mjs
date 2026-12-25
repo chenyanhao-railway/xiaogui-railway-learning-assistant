@@ -43,3 +43,17 @@ test("没有逾期但有待办时，建议根据到期任务给出", () => {
   const stats = buildStats(state, { dueCount: 0 }, NOW);
   assert.match(stats.suggestion, /到期/);
 });
+
+test("专注记录计入今日专注时长与次数", () => {
+  const state = {
+    tasks: [],
+    focusSessions: [
+      { minutes: 25, taskTitle: "复习", at: NOW.toISOString() },
+      { minutes: 15, taskTitle: "复习", at: new Date(NOW.getTime() - 30 * HOUR).toISOString() },
+    ],
+  };
+  const stats = buildStats(state, { dueCount: 0, masteredCount: 0, total: 0 }, NOW);
+  assert.equal(stats.focus.todayMinutes, 25);
+  assert.equal(stats.focus.todaySessions, 1);
+  assert.equal(stats.focus.totalMinutes, 40);
+});

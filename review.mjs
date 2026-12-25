@@ -71,6 +71,12 @@ export function buildReviewView(knowledge, state, now = new Date()) {
   for (const card of cards) levels[Math.max(0, Math.min(5, card.level))] += 1;
   const reviewedCount = cards.filter((card) => card.level > 0).length;
   const masteredCount = cards.filter((card) => card.level >= 4).length;
+  // 薄弱点：复习过但等级仍在 0~1 的主题，按等级低、复习次数多的优先
+  const weakPoints = cards
+    .filter((card) => card.reviews > 0 && card.level <= 1)
+    .sort((a, b) => a.level - b.level || b.reviews - a.reviews)
+    .slice(0, 3)
+    .map((card) => ({ id: card.id, topic: card.topic, level: card.level }));
   return {
     now: now.toISOString(),
     total: cards.length,
@@ -82,6 +88,7 @@ export function buildReviewView(knowledge, state, now = new Date()) {
     intervals: INTERVALS,
     due,
     cards,
+    weakPoints,
   };
 }
 

@@ -108,6 +108,7 @@ function normalizeState(value) {
   ) {
     state.reviewCards = {};
   }
+  if (!Array.isArray(state.focusSessions)) state.focusSessions = [];
   return state;
 }
 
@@ -116,7 +117,7 @@ async function readState() {
     return normalizeState(JSON.parse(await fs.readFile(DATA_FILE, "utf8")));
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    const initial = defaultState();
+    const initial = normalizeState(defaultState());
     await writeState(initial);
     return initial;
   }
@@ -479,6 +480,23 @@ async function handleApi(request, response, url) {
     state.knowledgeQuestions.splice(index, 1);
     await writeState(state);
     return sendJson(response, 200, { ok: true });
+  }
+
+  if (url.pathname === "/api/focus" && request.method === "POST") {
+    const body = await readJsonBody(request);
+    const minutes = Number(body.minutes);
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 180) {
+      return sendJson(response, 400, { error: "专注时长需在 1~180 分钟之间" });
+    }
+    const state = await readState();
+    state.focusSessions.push({
+      id: crypto.randomUUID(),
+      minutes: Math.round(minutes),
+      taskTitle: cleanText(body.taskTitle, 100) || "自由专注",
+      at: new Date().toISOString(),
+    });
+    await writeState(state);
+    return sendJson(response, 201, { ok: true, count: state.focusSessions.length });
   }
 
   if (url.pathname === "/api/stats" && request.method === "GET") {

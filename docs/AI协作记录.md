@@ -367,6 +367,33 @@ AI建议把待核实问题作为独立本地数据保存，并让学习卡通过
 - `public/styles.css`：`.task-actions`、`.task-edit`、`.task-editor`；
 - 实测：PATCH 改截止时间/优先级成功；`dueAt=null` 清空；非法日期返回 400。
 
+## 迭代十二（Day 3 体验）：专注块、薄弱点识别、声音设置与滚动渐显
+
+### 本轮真实目标
+
+让“计划→提醒→专注→评价”闭环更完整，并把界面与声音做得更自然。
+
+### 复现提示词
+
+```text
+在不破坏现有功能的前提下升级小轨体验：
+1. 专注块：1/15/25/45 分钟环形倒计时，结束时 POST /api/focus 记入 focusSessions，
+   学习数据增加今日专注分钟/次数；中途结束不记录；
+2. 薄弱点识别：复习图像返回 weakPoints（reviews>0 且 level<=1，按等级/次数取前3），
+   复习站显示“薄弱点：…”；
+3. 声音：语音语速可选（0.9/1.0/1.15）+ 试听按钮；提醒与专注完成播放 WebAudio 合成提示音，
+   设置里可开关；
+4. 界面：状态标签显示知识条数/模式，滚动渐显（尊重 prefers-reduced-motion），回到顶部按钮；
+5. 保持原有接口、data.json 兼容、全部测试通过。
+```
+
+### 落地结果
+
+- `review.mjs`：新增 `weakPoints`；
+- `stats.mjs`：新增 `focus` 汇总；`server.mjs`：新增 `POST /api/focus`、`focusSessions` 兼容、修正新文件首次读取时未归一化；
+- `public/`：专注块、薄弱点提示、语音语速/提示音/试听、滚动渐显、回到顶部、状态标签；
+- 测试：stats +1、review +1，共 29 项（含 smoke）全部通过；接口实测 `/api/focus` 201、`/api/stats.focus` 与 `weakPoints` 正常。
+
 ## 仍需本人完成的证据
 
 以下内容必须在录屏中真实展示，不能只写文字：

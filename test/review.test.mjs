@@ -71,3 +71,16 @@ test("周报包含任务、掌握度与今日建议", () => {
   assert.match(md, /今日到期 2 张/);
   assert.match(md, /今日建议/);
 });
+
+test("薄弱点：复习过且等级<=1 的卡片会被列出，最多 3 个", () => {
+  const state = {
+    reviewCards: {
+      a: { level: 0, streak: 0, reviews: 2, dueAt: NOW.toISOString(), lastResult: "forgot" },
+      b: { level: 1, streak: 1, reviews: 1, dueAt: NOW.toISOString(), lastResult: "knew" },
+    },
+  };
+  const view = buildReviewView(stubKnowledge, state, NOW);
+  assert.equal(view.weakPoints.length, 2);
+  assert.equal(view.weakPoints[0].id, "a");
+  assert.equal(view.weakPoints[0].level, 0);
+});

@@ -34,6 +34,11 @@ export function buildStats(state, reviewView, now = new Date()) {
   const mastered = Number.isFinite(reviewView?.masteredCount) ? reviewView.masteredCount : 0;
   const reviewTotal = Number.isFinite(reviewView?.total) ? reviewView.total : 0;
 
+  const focusSessions = Array.isArray(state?.focusSessions) ? state.focusSessions : [];
+  const todayFocus = focusSessions.filter((session) => session?.at && dateKey(session.at) === todayKey);
+  const todayFocusMinutes = todayFocus.reduce((sum, session) => sum + (Number(session.minutes) || 0), 0);
+  const totalFocusMinutes = focusSessions.reduce((sum, session) => sum + (Number(session.minutes) || 0), 0);
+
   let suggestion;
   if (overdue > 0) {
     suggestion = `有 ${overdue} 项任务逾期，先处理最紧急的一项；可以在任务卡片里调整截止时间，不要只改计划不行动。`;
@@ -55,6 +60,7 @@ export function buildStats(state, reviewView, now = new Date()) {
     totals: { tasks: tasks.length, completed: completed.length, pending: pending.length, overdue, completionRate },
     last7,
     review: { total: reviewTotal, mastered, due: dueReview },
+    focus: { todayMinutes: todayFocusMinutes, todaySessions: todayFocus.length, totalMinutes: totalFocusMinutes },
     suggestion,
   };
 }

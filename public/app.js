@@ -53,6 +53,21 @@ const elements = {
   statDueReview: document.querySelector("#statDueReview"),
   statsBars: document.querySelector("#statsBars"),
   statsSuggestion: document.querySelector("#statsSuggestion"),
+  chipMode: document.querySelector("#chipMode"),
+  chipKnowledge: document.querySelector("#chipKnowledge"),
+  focusState: document.querySelector("#focusState"),
+  focusTask: document.querySelector("#focusTask"),
+  focusRing: document.querySelector("#focusRing"),
+  focusTime: document.querySelector("#focusTime"),
+  focusMinutes: document.querySelector("#focusMinutes"),
+  focusStart: document.querySelector("#focusStart"),
+  focusStop: document.querySelector("#focusStop"),
+  focusToday: document.querySelector("#focusToday"),
+  weakPoints: document.querySelector("#weakPoints"),
+  voiceRateSetting: document.querySelector("#voiceRateSetting"),
+  soundSetting: document.querySelector("#soundSetting"),
+  voiceTest: document.querySelector("#voiceTest"),
+  toTop: document.querySelector("#toTop"),
 };
 
 const storageKey = "xiaogui-settings-v1";
@@ -62,6 +77,8 @@ const defaultSettings = {
   quietEnd: "07:00",
   voiceEnabled: true,
   shareTasksWithModel: false,
+  voiceRate: 1,
+  soundEnabled: true,
 };
 
 let tasks = [];
@@ -96,6 +113,8 @@ function syncSettingsToControls() {
   elements.quietEnd.value = settings.quietEnd;
   elements.voiceSetting.checked = settings.voiceEnabled;
   elements.shareTasksSetting.checked = settings.shareTasksWithModel;
+  elements.voiceRateSetting.value = String(settings.voiceRate ?? 1);
+  elements.soundSetting.checked = settings.soundEnabled;
 }
 
 function timeValue(date) {
@@ -582,7 +601,7 @@ function speak(text) {
   speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = "zh-CN";
-  utterance.rate = 0.98;
+  utterance.rate = Number(settings.voiceRate) || 0.98;
   utterance.pitch = 1.04;
   const voice = preferredVoice();
   if (voice) utterance.voice = voice;
@@ -637,12 +656,42 @@ function notify(title, body) {
   }
 }
 
+let audioContext = null;
+
+/** 轻柔的提示音：不依赖音频文件，失败不影响提醒。 */
+function playChime(kind = "remind") {
+  if (!settings.soundEnabled) return;
+  try {
+    audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioContext.state === "suspended") audioContext.resume();
+    const base = audioContext.currentTime;
+    const notes = kind === "focus" ? [523.25, 659.25, 783.99] : [659.25, 880];
+    notes.forEach((freq, index) => {
+      const osc = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      const t0 = base + index * 0.16;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.06, t0 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
+      osc.connect(gain);
+      gain.connect(audioContext.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.55);
+    });
+  } catch {
+    // 部分环境禁用音频时忽略即可
+  }
+}
+
 /**
- * 一次提醒同时走三条通道：页面内消息、语音、桌面通知。
+ * 一次提醒同时走四条通道：页面内消息、提示音、语音、桌面通知。
  * 语音受浏览器自动播放限制，桌面通知可以在切到其他窗口时生效。
  */
 function announce(text, title = "小轨提醒") {
   addMessage("assistant", text);
+  playChime();
   speak(text);
   notify(title, text);
 }
@@ -782,6 +831,89 @@ elements.questionForm.addEventListener("submit", (event) => {
   });
 });
 
+/* ---------- 专注块：25 分钟只做眼前这一项 ---------- */
+let focusTimerId = null;
+let focusEndAt = 0;
+let focusTotalMs = 0;
+let focusTaskTitle = "";
+let focusMinutesValue = 25;
+
+function formatClock(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function renderFocusProgress() {
+  if (!focusTotalMs) {
+    elements.focusTime.textContent = `${String(focusMinutesValue).padStart(2, "0")}:00`;
+    elements.focusRing.style.setProperty("--p", "0");
+    return;
+  }
+  const remaining = Math.max(0, focusEndAt - Date.now());
+  elements.focusTime.textContent = formatClock(remaining);
+  const pct = Math.min(100, Math.max(0, ((focusTotalMs - remaining) / focusTotalMs) * 100));
+  elements.focusRing.style.setProperty("--p", pct.toFixed(1));
+}
+
+function startFocus() {
+  if (focusTimerId) return;
+  const minutes = Number(elements.focusMinutes.value) || 25;
+  focusMinutesValue = minutes;
+  focusTotalMs = minutes * 60 * 1000;
+  focusEndAt = Date.now() + focusTotalMs;
+  const next = nextTask();
+  focusTaskTitle = next ? next.title : "自由专注";
+  elements.focusTask.textContent = `当前任务：${focusTaskTitle}`;
+  elements.focusState.textContent = "专注中";
+  elements.focusStart.disabled = true;
+  renderFocusProgress();
+  focusTimerId = setInterval(() => {
+    renderFocusProgress();
+    if (Date.now() >= focusEndAt) finishFocus();
+  }, 500);
+  addMessage("assistant", `开始 ${minutes} 分钟专注：${focusTaskTitle}。先做眼前这一步。`);
+}
+
+async function finishFocus() {
+  if (!focusTimerId) return;
+  clearInterval(focusTimerId);
+  focusTimerId = null;
+  const minutes = focusMinutesValue;
+  const taskTitle = focusTaskTitle;
+  elements.focusStart.disabled = false;
+  elements.focusState.textContent = "已完成";
+  elements.focusTime.textContent = "00:00";
+  elements.focusRing.style.setProperty("--p", "100");
+  playChime("focus");
+  const text = `专注完成：${minutes} 分钟，${taskTitle}。休息一下，再决定下一步。`;
+  addMessage("assistant", text);
+  speak(text);
+  notify("专注完成", text);
+  try {
+    await fetch("/api/focus", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ minutes, taskTitle }),
+    });
+    loadStats();
+  } catch {
+    // 记录失败不影响专注完成提示
+  }
+}
+
+function stopFocus() {
+  if (!focusTimerId) return;
+  clearInterval(focusTimerId);
+  focusTimerId = null;
+  elements.focusStart.disabled = false;
+  elements.focusState.textContent = "已停止";
+  focusTotalMs = 0;
+  renderFocusProgress();
+  addMessage("assistant", "已结束本次专注（不写入学习数据）。");
+}
+
 /* ---------- 复习站：间隔重复 ---------- */
 function LEVEL_LABEL(level) {
   return ["未学", "入门", "熟悉", "巩固", "掌握", "长期"][level] || "未学";
@@ -823,6 +955,12 @@ function renderReviewStation() {
   if (!reviewData) return;
   elements.dueCount.textContent = `今日 ${reviewData.dueCount} 张到期`;
   elements.reviewProgress.textContent = `已学 ${reviewData.reviewedCount} / ${reviewData.total} · 掌握 ${reviewData.masteredCount}`;
+  const weak = reviewData.weakPoints || [];
+  elements.weakPoints.textContent = weak.length
+    ? `薄弱点：${weak.map((item) => item.topic).join("、")}（建议先复习这几张）`
+    : reviewData.reviewedCount > 0
+      ? "暂无明显薄弱点，保持节奏。"
+      : "完成一次自评后，这里会标出需要加强的主题。";
   renderMastery();
 
   const card = currentReviewCard;
@@ -887,6 +1025,9 @@ function renderStats(stats) {
     elements.statsBars.append(col);
   }
   elements.statsSuggestion.textContent = stats.suggestion || "";
+  if (elements.focusToday) {
+    elements.focusToday.textContent = `今日专注 ${stats.focus?.todayMinutes ?? 0} 分钟 · ${stats.focus?.todaySessions ?? 0} 次`;
+  }
 }
 
 async function loadReview() {
@@ -954,6 +1095,74 @@ elements.reviewKnew.addEventListener("click", () => submitReview(true));
 elements.reviewForgot.addEventListener("click", () => submitReview(false));
 elements.exportReport.addEventListener("click", downloadReport);
 
+elements.focusStart.addEventListener("click", startFocus);
+elements.focusStop.addEventListener("click", stopFocus);
+elements.focusMinutes.addEventListener("change", () => {
+  if (!focusTimerId) {
+    focusMinutesValue = Number(elements.focusMinutes.value) || 25;
+    renderFocusProgress();
+  }
+});
+elements.voiceRateSetting.addEventListener("change", () => {
+  settings.voiceRate = Number(elements.voiceRateSetting.value) || 1;
+  saveSettings();
+});
+elements.soundSetting.addEventListener("change", () => {
+  settings.soundEnabled = elements.soundSetting.checked;
+  saveSettings();
+  if (settings.soundEnabled) playChime();
+});
+elements.voiceTest.addEventListener("click", () => {
+  if (!("speechSynthesis" in window)) {
+    addMessage("assistant", "当前浏览器不支持语音播报。");
+    return;
+  }
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance("小轨语音已就绪。先做十分钟最小步骤。");
+  utterance.lang = "zh-CN";
+  utterance.rate = Number(settings.voiceRate) || 1;
+  const voice = preferredVoice();
+  if (voice) utterance.voice = voice;
+  speechSynthesis.speak(utterance);
+  playChime();
+});
+elements.toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+window.addEventListener("scroll", () => {
+  elements.toTop.classList.toggle("show", window.scrollY > 600);
+});
+
+async function loadHealth() {
+  try {
+    const response = await fetch("/api/health");
+    if (!response.ok) return;
+    const health = await response.json();
+    if (elements.chipKnowledge && health.knowledgeEntries) {
+      elements.chipKnowledge.textContent = `${health.knowledgeEntries} 条知识`;
+    }
+    if (elements.chipMode) {
+      elements.chipMode.textContent = health.modelConfigured ? "模型可选 · 本地优先" : "本地优先";
+    }
+  } catch {
+    // 健康信息只是装饰，失败忽略
+  }
+}
+
+function initReveal() {
+  if (!("IntersectionObserver" in window)) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const targets = document.querySelectorAll(".dashboard, .focus-section, .stats-section, .knowledge, .review-station, .settings");
+  targets.forEach((el) => el.classList.add("reveal"));
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        entry.target.classList.add("in-view");
+        observer.unobserve(entry.target);
+      }
+    }
+  }, { rootMargin: "0px 0px -8% 0px" });
+  targets.forEach((el) => observer.observe(el));
+}
+
 elements.intervalSetting.addEventListener("change", () => {
   settings.intervalMinutes = Number(elements.intervalSetting.value);
   saveSettings();
@@ -985,3 +1194,6 @@ loadReview().catch((error) => {
   addMessage("assistant", `复习数据读取失败：${error.message}`);
 });
 loadStats();
+renderFocusProgress();
+loadHealth();
+initReveal();
