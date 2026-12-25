@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { compose, loadKnowledge, retrieve } from "./knowledge.mjs";
+import { buildReport, buildReviewView, nextReview } from "./review.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, "public");
@@ -96,6 +97,13 @@ function normalizeState(value) {
   if (!Array.isArray(state.tasks)) state.tasks = [];
   if (!Array.isArray(state.knowledgeQuestions)) {
     state.knowledgeQuestions = defaultKnowledgeQuestions();
+  }
+  if (
+    !state.reviewCards ||
+    typeof state.reviewCards !== "object" ||
+    Array.isArray(state.reviewCards)
+  ) {
+    state.reviewCards = {};
   }
   return state;
 }
@@ -386,6 +394,42 @@ async function handleApi(request, response, url) {
     state.knowledgeQuestions.splice(index, 1);
     await writeState(state);
     return sendJson(response, 200, { ok: true });
+  }
+
+  if (url.pathname === "/api/review" && request.method === "GET") {
+    const state = await readState();
+    return sendJson(response, 200, buildReviewView(knowledge, state));
+  }
+
+  if (url.pathname === "/api/review/answer" && request.method === "POST") {
+    const body = await readJsonBody(request);
+    const id = cleanText(body.id, 60);
+    if (!id) return sendJson(response, 400, { error: "卡片 id 不能为空" });
+    if (typeof body.knew !== "boolean") {
+      return sendJson(response, 400, { error: "knew 必须是布尔值" });
+    }
+    const entry = knowledge.entries.find((item) => item.id === id);
+    if (!entry) return sendJson(response, 404, { error: "知识卡片不存在" });
+    const state = await readState();
+    state.reviewCards[id] = nextReview(state.reviewCards[id], body.knew);
+    await writeState(state);
+    const view = buildReviewView(knowledge, state);
+    return sendJson(response, 200, {
+      ...view,
+      updated: view.cards.find((card) => card.id === id) || null,
+    });
+  }
+
+  if (url.pathname === "/api/review/report" && request.method === "GET") {
+    const state = await readState();
+    const markdown = buildReport(knowledge, state);
+    response.writeHead(200, {
+      "Content-Type": "text/markdown; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Disposition": 'attachment; filename="xiaogui-weekly-report.md"',
+    });
+    response.end(markdown);
+    return;
   }
 
   if (url.pathname === "/api/chat" && request.method === "POST") {

@@ -152,6 +152,36 @@
         </details>
       </div>
 
+      <div class="review-station" id="reviewStation">
+        <div class="review-head">
+          <div>
+            <p class="panel-kicker">复习站</p>
+            <h3>按间隔重复，把知识留到考前</h3>
+          </div>
+          <span class="review-window" id="dueCount">今日 0 张到期</span>
+        </div>
+        <p class="question-hint">
+          会了就按 1 / 3 / 7 / 14 / 30 天往后排；不太熟今天再练一次。所有安排只存在本机。
+        </p>
+        <div class="review-card" id="reviewCard">
+          <p class="review-card-topic" id="reviewTopic">—</p>
+          <h4 id="reviewTitle">今天没有到期卡片</h4>
+          <p class="review-summary" id="reviewSummary"></p>
+          <ul class="review-points" id="reviewPoints"></ul>
+          <p class="review-source" id="reviewSource"></p>
+          <div class="review-actions" id="reviewActions">
+            <button type="button" class="button quiet" id="reviewShow">显示答案</button>
+            <button type="button" class="button primary" id="reviewKnew">会了</button>
+            <button type="button" class="button quiet" id="reviewForgot">不太熟</button>
+          </div>
+        </div>
+        <div class="mastery-list" id="masteryList"></div>
+        <div class="review-footer">
+          <span class="question-hint" id="reviewProgress">已学 0 / 0</span>
+          <button type="button" class="knowledge-action" id="exportReport">导出学习周报（Markdown）</button>
+        </div>
+      </div>
+
       <div class="review-board">
         <div class="review-head">
           <div>

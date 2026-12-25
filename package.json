@@ -1,13 +1,14 @@
 {
   "name": "xiaogui-railway-learning-assistant",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "面向高速铁路施工与维护专业学生的线路工学习提醒工具",
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/",
-    "test:knowledge": "node --test test/knowledge.test.mjs"
+    "test:knowledge": "node --test test/knowledge.test.mjs",
+    "test:review": "node --test test/review.test.mjs"
   },
   "engines": {
     "node": ">=22"

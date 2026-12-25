@@ -27,6 +27,20 @@ const elements = {
   questionList: document.querySelector("#questionList"),
   questionForm: document.querySelector("#questionForm"),
   questionInput: document.querySelector("#questionInput"),
+  dueCount: document.querySelector("#dueCount"),
+  reviewCard: document.querySelector("#reviewCard"),
+  reviewTopic: document.querySelector("#reviewTopic"),
+  reviewTitle: document.querySelector("#reviewTitle"),
+  reviewSummary: document.querySelector("#reviewSummary"),
+  reviewPoints: document.querySelector("#reviewPoints"),
+  reviewSource: document.querySelector("#reviewSource"),
+  reviewActions: document.querySelector("#reviewActions"),
+  reviewShow: document.querySelector("#reviewShow"),
+  reviewKnew: document.querySelector("#reviewKnew"),
+  reviewForgot: document.querySelector("#reviewForgot"),
+  masteryList: document.querySelector("#masteryList"),
+  reviewProgress: document.querySelector("#reviewProgress"),
+  exportReport: document.querySelector("#exportReport"),
 };
 
 const storageKey = "xiaogui-settings-v1";
@@ -39,6 +53,9 @@ const defaultSettings = {
 
 let tasks = [];
 let knowledgeQuestions = [];
+let reviewData = null;
+let currentReviewCard = null;
+let reviewRevealed = false;
 let settings = loadSettings();
 let started = false;
 let paused = false;
@@ -562,6 +579,143 @@ elements.questionForm.addEventListener("submit", (event) => {
   });
 });
 
+/* ---------- 复习站：间隔重复 ---------- */
+function LEVEL_LABEL(level) {
+  return ["未学", "入门", "熟悉", "巩固", "掌握", "长期"][level] || "未学";
+}
+
+function pickDueCard() {
+  if (!reviewData) return null;
+  const due = [...(reviewData.due || [])];
+  due.sort((a, b) => {
+    const aTime = a.dueAt ? new Date(a.dueAt).getTime() : 0;
+    const bTime = b.dueAt ? new Date(b.dueAt).getTime() : 0;
+    return aTime - bTime;
+  });
+  return due[0] || null;
+}
+
+function renderMastery() {
+  elements.masteryList.replaceChildren();
+  if (!reviewData) return;
+  const sorted = [...(reviewData.cards || [])].sort((a, b) => b.level - a.level);
+  for (const card of sorted) {
+    const row = document.createElement("div");
+    row.className = "mastery-row";
+    const name = document.createElement("span");
+    name.textContent = card.topic;
+    const bar = document.createElement("div");
+    bar.className = "mastery-bar";
+    const fill = document.createElement("i");
+    fill.style.width = `${Math.round((card.level / 5) * 100)}%`;
+    bar.append(fill);
+    const label = document.createElement("span");
+    label.textContent = LEVEL_LABEL(card.level);
+    row.append(name, bar, label);
+    elements.masteryList.append(row);
+  }
+}
+
+function renderReviewStation() {
+  if (!reviewData) return;
+  elements.dueCount.textContent = `今日 ${reviewData.dueCount} 张到期`;
+  elements.reviewProgress.textContent = `已学 ${reviewData.reviewedCount} / ${reviewData.total} · 掌握 ${reviewData.masteredCount}`;
+  renderMastery();
+
+  const card = currentReviewCard;
+  elements.reviewPoints.replaceChildren();
+  if (!card) {
+    elements.reviewTopic.textContent = "—";
+    elements.reviewTitle.textContent = "今天的复习都完成了";
+    elements.reviewSummary.textContent = "可以添加一条待核实问题，或者去完成学习任务。";
+    elements.reviewSource.textContent = "";
+    elements.reviewActions.hidden = true;
+    return;
+  }
+  elements.reviewTopic.textContent = card.topic;
+  elements.reviewTitle.textContent = card.title;
+  elements.reviewActions.hidden = false;
+  if (!reviewRevealed) {
+    elements.reviewSummary.textContent = "先想一想：这个知识点包含哪几条要点？";
+    elements.reviewSource.textContent = "";
+  } else {
+    elements.reviewSummary.textContent = card.summary;
+    for (const point of card.points || []) {
+      const li = document.createElement("li");
+      li.textContent = point;
+      elements.reviewPoints.append(li);
+    }
+    elements.reviewSource.textContent = `来源：${card.source}${
+      card.needsVerification ? "（建议向老师或正式资料核实）" : ""
+    } · 已复习 ${card.reviews} 次`;
+  }
+  elements.reviewShow.textContent = reviewRevealed ? "收起答案" : "显示答案";
+}
+
+async function loadReview() {
+  try {
+    const response = await fetch("/api/review");
+    if (!response.ok) throw new Error("复习数据读取失败");
+    reviewData = await response.json();
+    currentReviewCard = pickDueCard();
+    reviewRevealed = false;
+    renderReviewStation();
+  } catch (error) {
+    elements.reviewTitle.textContent = "复习数据读取失败";
+    elements.reviewSummary.textContent = error.message;
+  }
+}
+
+async function submitReview(knew) {
+  if (!currentReviewCard) return;
+  const card = currentReviewCard;
+  const response = await fetch("/api/review/answer", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: card.id, knew }),
+  });
+  if (!response.ok) return;
+  reviewData = await response.json();
+  currentReviewCard = pickDueCard();
+  reviewRevealed = false;
+  renderReviewStation();
+  const message = knew
+    ? `已记录：${card.topic} “会了”，下次复习按等级顺延。`
+    : `已记录：${card.topic} “不太熟”，这张卡今天会再出现。`;
+  addMessage("assistant", message);
+  speak(message);
+}
+
+function downloadReport() {
+  fetch("/api/review/report")
+    .then((response) => {
+      if (!response.ok) throw new Error("周报导出失败");
+      return response.text();
+    })
+    .then((text) => {
+      const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      const now = new Date();
+      const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+      link.download = `小轨学习周报-${stamp}.md`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    })
+    .catch((error) => addMessage("assistant", `周报导出失败：${error.message}`));
+}
+
+elements.reviewShow.addEventListener("click", () => {
+  reviewRevealed = !reviewRevealed;
+  renderReviewStation();
+});
+elements.reviewKnew.addEventListener("click", () => submitReview(true));
+elements.reviewForgot.addEventListener("click", () => submitReview(false));
+elements.exportReport.addEventListener("click", downloadReport);
+
 elements.intervalSetting.addEventListener("change", () => {
   settings.intervalMinutes = Number(elements.intervalSetting.value);
   saveSettings();
@@ -584,4 +738,7 @@ syncSettingsToControls();
 updateNotifyHint();
 loadTasks().catch((error) => {
   addMessage("assistant", `任务读取失败：${error.message}`);
+});
+loadReview().catch((error) => {
+  addMessage("assistant", `复习数据读取失败：${error.message}`);
 });
