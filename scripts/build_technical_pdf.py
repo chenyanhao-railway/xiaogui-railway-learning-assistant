@@ -1,5 +1,6 @@
 from pathlib import Path
 import re
+from datetime import date
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
@@ -158,7 +159,7 @@ class TechnicalDoc(BaseDocTemplate):
         canvas.setFillColor(GRAY)
         canvas.setFont("Deng", 8)
         canvas.drawString(20 * mm, height - 11 * mm, "小轨线路工学习助手 · 技术文档")
-        canvas.drawRightString(width - 20 * mm, height - 11 * mm, "2026-11-11")
+        canvas.drawRightString(width - 20 * mm, height - 11 * mm, date.today().strftime("%Y-%m-%d"))
         canvas.setStrokeColor(LINE)
         canvas.line(20 * mm, 13 * mm, width - 20 * mm, 13 * mm)
         canvas.drawString(20 * mm, 8 * mm, "陈研浩")
@@ -177,7 +178,7 @@ def story_from_markdown():
         Paragraph("学校：哈尔滨铁道职业技术学院", body),
         Paragraph("专业：高速铁路施工与维护", body),
         Paragraph("赛道：AI创新应用挑战赛 · C组", body),
-        Paragraph("版本：2026年11月11日", body),
+        Paragraph(f"版本：{date.today():%Y年%m月%d日}", body),
         Spacer(1, 8),
         Image(str(SCREENSHOT), width=165 * mm, height=190 * mm),
         Paragraph("图 1 小轨线路工学习助手首页", small),

@@ -4,12 +4,20 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { compose, loadKnowledge, retrieve } from "./knowledge.mjs";
+
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, "public");
 const DATA_FILE =
   process.env.ASSISTANT_DATA_FILE || path.join(ROOT, "data.json");
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || "127.0.0.1";
+
+// 知识库在启动时加载一次并常驻内存，避免每个请求都读盘。
+const knowledge = await loadKnowledge();
+// 强命中说明用户问的是具体知识点，优先于“今天/任务”这类泛词。
+const KNOWLEDGE_STRONG_SCORE = 6;
+const KNOWLEDGE_WEAK_SCORE = 3;
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -172,41 +180,75 @@ function taskSummary(tasks) {
   return `现在有 ${pending.length} 项未完成任务：${text}。`;
 }
 
-function localReply(message, tasks) {
+function localAnswer(message, tasks) {
   const normalized = cleanText(message, 500);
-  if (!normalized) return "你可以告诉我今天想完成什么。";
+  if (!normalized) {
+    return { text: "你可以告诉我今天想完成什么。", source: "local", match: null };
+  }
+
+  const candidates = retrieve(knowledge, normalized);
+  const best = candidates[0] || null;
+
+  const fromKnowledge = (item, prefix = "") => ({
+    text: prefix + compose(item.entry, knowledge.boundary),
+    source: "local",
+    match: {
+      id: item.entry.id,
+      topic: item.entry.topic,
+      score: item.score,
+      hits: item.hits,
+      source: item.entry.source,
+      needsVerification: Boolean(item.entry.needsVerification),
+    },
+  });
+
+  if (best && best.score >= KNOWLEDGE_STRONG_SCORE) return fromKnowledge(best);
 
   if (/你好|在吗|小轨/.test(normalized)) {
-    return `我在。${taskSummary(tasks)} 你想先复习哪一项线路工知识？`;
+    return {
+      text: `我在。${taskSummary(tasks)} 你想先复习哪一项线路工知识？`,
+      source: "local",
+      match: null,
+    };
   }
+
   if (/今天|任务|待办|安排|做什么/.test(normalized)) {
+    if (best && best.score >= KNOWLEDGE_WEAK_SCORE) {
+      return fromKnowledge(best, `${taskSummary(tasks)} 关于你问的知识点：`);
+    }
     const next = orderedPending(tasks)[0];
-    return next
-      ? `${taskSummary(tasks)} 建议先做“${next.title}”，只推进一个可检查的小步骤。`
-      : "今天没有未完成任务。可以完成一次线路工知识复盘，或者添加一个新的学习目标。";
+    return {
+      text: next
+        ? `${taskSummary(tasks)} 建议先做“${next.title}”，只推进一个可检查的小步骤。`
+        : "今天没有未完成任务。可以完成一次线路工知识复盘，或者添加一个新的学习目标。",
+      source: "local",
+      match: null,
+    };
   }
+
   if (/完成|做完|搞定/.test(normalized)) {
-    return "完成后记得在任务列表中勾选，我会根据最新进度调整下一次提醒。";
+    return {
+      text: "完成后记得在任务列表中勾选，我会根据最新进度调整下一次提醒。",
+      source: "local",
+      match: null,
+    };
   }
+
   if (/提醒|主动|联系我/.test(normalized)) {
-    return "我会在页面保持打开时主动提醒。你可以设置提醒间隔和免打扰时段，我不会在静默时段说话。";
+    return {
+      text: "我会在页面保持打开时主动提醒。你可以设置提醒间隔和免打扰时段，我不会在静默时段说话。",
+      source: "local",
+      match: null,
+    };
   }
-  if (/巡检|线路检查/.test(normalized)) {
-    return "线路巡检学习先关注线路几何、连接零件、轨枕、道床和周边环境是否异常。发现异常时先记录、复核并上报；本工具不替代现场作业规程和教师判断。";
-  }
-  if (/冬季|脆断|零下|防寒/.test(normalized)) {
-    return "访谈中提到的冬季重点是零下30度环境下的钢轨脆断风险，以及安全绳、防寒鞋、手套规范穿戴。正式要求必须以学校、企业和现行规章为准，小轨只帮助复习，不提供现场作业指令。";
-  }
-  if (/起道|拨道|轨枕|道岔/.test(normalized)) {
-    return "起道拨道、更换伤损轨枕和更换道岔都属于线路养护维修任务。当前版本帮助你理解任务名称、风险点和学习差距，不生成现场施工步骤。";
-  }
-  if (/AI|模型|大模型/.test(normalized)) {
-    return "小轨适合整理学习资料、生成复习问题和安排任务，但模型可能出错。涉及铁路安全和作业规范的内容，必须回到正式文件并向教师确认。";
-  }
-  if (/不会|不懂|难|卡住/.test(normalized)) {
-    return "先不要一次解决整道题。把卡住的位置写成一个具体问题，例如“哪一步不会”“输入和预期结果分别是什么”，我可以陪你拆开。";
-  }
-  return `我听到的是：“${normalized}”。${taskSummary(tasks)} 你可以继续说目标，我会帮你拆成下一步。`;
+
+  if (best && best.score >= KNOWLEDGE_WEAK_SCORE) return fromKnowledge(best);
+
+  return {
+    text: `我听到的是：“${normalized}”。${taskSummary(tasks)} 可以换个说法再问一次，或者从“今天先学什么”开始。`,
+    source: "local",
+    match: null,
+  };
 }
 
 async function modelReply(message, tasks) {
@@ -353,16 +395,19 @@ async function handleApi(request, response, url) {
     if (!message) return sendJson(response, 400, { error: "消息不能为空" });
     try {
       const modelText = await modelReply(message, tasks);
-      return sendJson(response, 200, {
-        text: modelText || localReply(message, tasks),
-        source: modelText ? "model" : "local",
-      });
+      if (modelText) {
+        return sendJson(response, 200, {
+          text: modelText,
+          source: "model",
+          match: null,
+        });
+      }
+      return sendJson(response, 200, localAnswer(message, tasks));
     } catch (error) {
       console.error("Model request failed:", error.message);
       return sendJson(response, 200, {
-        text: localReply(message, tasks),
-        source: "local",
-        warning: "模型接口未连接，已使用本地规则回复。",
+        ...localAnswer(message, tasks),
+        warning: "模型接口未连接，已使用本地知识检索回复。",
       });
     }
   }
@@ -371,6 +416,8 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, {
       ok: true,
       modelConfigured: Boolean(process.env.LLM_API_KEY),
+      knowledgeEntries: knowledge.entries.length,
+      knowledgeSource: knowledge.source,
     });
   }
 
@@ -425,6 +472,6 @@ server.listen(PORT, HOST, () => {
   console.log(
     process.env.LLM_API_KEY
       ? "模型接口：已配置"
-      : "模型接口：未配置，当前使用本地规则",
+      : `模型接口：未配置，当前使用本地知识检索（${knowledge.entries.length} 条知识）`,
   );
 });

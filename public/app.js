@@ -322,7 +322,18 @@ async function removeQuestion(id) {
   renderQuestions();
 }
 
-function addMessage(role, text) {
+function describeMatch(match) {
+  if (!match) return null;
+  const parts = [`依据：${match.source}`];
+  if (match.topic) parts.push(match.topic);
+  if (Array.isArray(match.hits) && match.hits.length > 0) {
+    parts.push(`命中 ${match.hits.join("、")}`);
+  }
+  if (match.needsVerification) parts.push("建议向老师核实");
+  return parts.join(" · ");
+}
+
+function addMessage(role, text, meta = null) {
   const wrap = document.createElement("div");
   wrap.className = `message ${role === "user" ? "from-user" : "from-assistant"}`;
   const label = document.createElement("span");
@@ -331,6 +342,12 @@ function addMessage(role, text) {
   const paragraph = document.createElement("p");
   paragraph.textContent = text;
   wrap.append(label, paragraph);
+  if (meta) {
+    const metaLine = document.createElement("small");
+    metaLine.className = "message-meta";
+    metaLine.textContent = meta;
+    wrap.append(metaLine);
+  }
   elements.conversation.append(wrap);
   elements.conversation.scrollTop = elements.conversation.scrollHeight;
 }
@@ -372,9 +389,63 @@ async function ask(message) {
   });
   const result = await response.json();
   const text = result.text || result.error || "我暂时没有回应。";
-  addMessage("assistant", text);
-  elements.modeBadge.textContent = result.source === "model" ? "模型模式" : "本地模式";
+  addMessage("assistant", text, describeMatch(result.match));
+  elements.modeBadge.textContent =
+    result.source === "model"
+      ? "模型模式"
+      : result.match
+        ? "本地知识"
+        : "本地模式";
   speak(text);
+}
+
+function notify(title, body) {
+  if (!("Notification" in window)) return;
+  if (Notification.permission !== "granted") return;
+  if (paused) return;
+  try {
+    const notification = new Notification(title, {
+      body,
+      tag: "xiaogui-reminder",
+      icon: undefined,
+    });
+    notification.onclick = () => {
+      window.focus();
+      notification.close();
+    };
+    // 通知不会自动消失，避免用户离开屏幕后反复堆积。
+    setTimeout(() => notification.close(), 30_000);
+  } catch {
+    // 部分浏览器在非安全上下文下会抛错，此时仅保留语音和页面内提醒。
+  }
+}
+
+/**
+ * 一次提醒同时走三条通道：页面内消息、语音、桌面通知。
+ * 语音受浏览器自动播放限制，桌面通知可以在切到其他窗口时生效。
+ */
+function announce(text, title = "小轨提醒") {
+  addMessage("assistant", text);
+  speak(text);
+  notify(title, text);
+}
+
+function updateNotifyHint() {
+  const hint = document.querySelector(".caption");
+  if (!hint) return;
+  if (!("Notification" in window)) {
+    hint.textContent = "当前浏览器不支持桌面通知，主动提醒依赖页面保持打开。";
+    return;
+  }
+  if (Notification.permission === "granted") {
+    hint.textContent = "桌面通知已开启：切到其他窗口也能收到提醒。语音播报需要页面保持在前台。";
+    return;
+  }
+  if (Notification.permission === "denied") {
+    hint.textContent = "桌面通知被浏览器拒绝，主动提醒依赖页面保持打开。可在地址栏的站点设置里重新允许。";
+    return;
+  }
+  hint.textContent = "点击“启动小轨”可开启桌面通知，切到其他窗口也能收到提醒；语音播报需要页面保持在前台。";
 }
 
 function proactiveCheck(force = false) {
@@ -387,20 +458,26 @@ function proactiveCheck(force = false) {
 
   const next = nextTask();
   if (!next) {
-    speak("现在的任务都完成了。可以休息一会儿，或者给今天写一句复盘。");
+    announce("现在的任务都完成了。可以休息一会儿，或者给今天写一句复盘。");
     return;
   }
 
   const due = next.dueAt ? new Date(next.dueAt).getTime() : null;
   if (due && due < now) {
-    speak(`有一项任务已经超过截止时间：${next.title}。先判断是继续完成，还是重新安排。`);
+    announce(
+      `有一项任务已经超过截止时间：${next.title}。先判断是继续完成，还是重新安排。`,
+      "任务已逾期",
+    );
     return;
   }
   if (due && due - now <= 60 * 60 * 1000) {
-    speak(`下一项任务是${next.title}，不到一小时就到期。先完成一个最小步骤。`);
+    announce(
+      `下一项任务是${next.title}，不到一小时就到期。先完成一个最小步骤。`,
+      "一小时内到期",
+    );
     return;
   }
-  speak(`我现在提醒你一次：下一项是${next.title}。要不要先做二十五分钟？`);
+  announce(`我现在提醒你一次：下一项是${next.title}。要不要先做二十五分钟？`);
 }
 
 function setStarted(value) {
@@ -420,6 +497,7 @@ async function startAssistant() {
       // Voice reminders still work if notification permission is unavailable.
     }
   }
+  updateNotifyHint();
   const greeting = nextTask()
     ? `我在这里。先看一项：${nextTask().title}。你准备好时，我们就从它开始。`
     : "我在这里。今天当前没有待办，可以先休息，也可以添加一个学习目标。";
@@ -503,6 +581,7 @@ elements.voiceSetting.addEventListener("change", () => {
 });
 
 syncSettingsToControls();
+updateNotifyHint();
 loadTasks().catch((error) => {
   addMessage("assistant", `任务读取失败：${error.message}`);
 });

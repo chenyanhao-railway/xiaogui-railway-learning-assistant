@@ -109,4 +109,7 @@ test("task API and local railway learning replies", async (t) => {
   assert.equal(reply.source, "local");
   assert.match(reply.text, /巡检/);
   assert.match(reply.text, /不替代/);
+  assert.ok(reply.match, "本地模式应返回检索依据");
+  assert.equal(reply.match.id, "inspection");
+  assert.ok(Array.isArray(reply.match.hits) && reply.match.hits.length > 0);
 });
