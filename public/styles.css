@@ -1197,3 +1197,66 @@ footer {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+
+/* 顶部分区导航与 v0.6 视觉润色 */
+.section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.section-nav a {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+  font-size: 13px;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.section-nav a:hover,
+.section-nav a:focus-visible {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+[id] {
+  scroll-margin-top: 16px;
+}
+
+.panel {
+  box-shadow: 0 12px 32px rgba(16, 36, 45, 0.06);
+}
+
+.stats-section,
+.review-station {
+  box-shadow: 0 10px 26px rgba(16, 36, 45, 0.05);
+}
+
+.stats-cards div:nth-child(1) strong {
+  color: var(--steel);
+}
+
+.stats-cards div:nth-child(2) strong {
+  color: var(--success);
+}
+
+.stats-cards div:nth-child(3) strong {
+  color: var(--orange);
+}
+
+.stats-cards div:nth-child(4) strong {
+  color: var(--ink);
+}
+
+@media (max-width: 620px) {
+  .section-nav a {
+    padding: 6px 11px;
+    font-size: 12px;
+  }
+}

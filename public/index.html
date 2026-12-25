@@ -18,7 +18,7 @@
         <span class="brand-mark" aria-hidden="true">轨</span>
         <span>
           <strong>小轨</strong>
-          <small>线路工学习助手</small>
+          <small>线路工学习助手 · 2.0</small>
         </span>
       </a>
       <div class="status">
@@ -27,9 +27,18 @@
       </div>
     </header>
 
+    <nav class="section-nav" aria-label="页面导航">
+      <a href="#tasks">学习任务</a>
+      <a href="#planBox">AI 拆解</a>
+      <a href="#stats">学习数据</a>
+      <a href="#cards">学习卡</a>
+      <a href="#review">复习站</a>
+      <a href="#settings">提醒设置</a>
+    </nav>
+
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow">RAILWAY LINE WORKER LEARNING</p>
+        <p class="eyebrow">XIAOGUI 2.0 · RAILWAY LINE WORKER LEARNING</p>
         <h1>把线路工知识，<br>拆成今天能完成的一步。</h1>
         <p class="hero-text">
           面向高速铁路施工与维护专业学生，围绕线路巡检、病害整治、
@@ -81,7 +90,7 @@
         </p>
       </article>
 
-      <article class="panel tasks-panel">
+      <article class="panel tasks-panel" id="tasks">
         <div class="panel-head">
           <div>
             <p class="panel-kicker">学习任务</p>
@@ -114,7 +123,7 @@
           </form>
         </details>
 
-        <details class="task-create plan-box">
+        <details class="task-create plan-box" id="planBox">
           <summary>AI 拆解学习目标（先预览，再确认）</summary>
           <form id="planForm">
             <label>
@@ -131,7 +140,7 @@
       </article>
     </section>
 
-    <section class="stats-section" aria-labelledby="stats-title">
+    <section class="stats-section" id="stats" aria-labelledby="stats-title">
       <div class="panel-head">
         <div>
           <p class="panel-kicker">学习数据</p>
@@ -149,7 +158,7 @@
       <p class="stats-suggestion" id="statsSuggestion">加载中…</p>
     </section>
 
-    <section class="knowledge" aria-labelledby="knowledge-title">
+    <section class="knowledge" id="cards" aria-labelledby="knowledge-title">
       <div class="knowledge-head">
         <p class="panel-kicker">线路工学习卡</p>
         <h2 id="knowledge-title">把岗位词汇变成可复习的问题</h2>
@@ -186,7 +195,7 @@
         </details>
       </div>
 
-      <div class="review-station" id="reviewStation">
+      <div class="review-station" id="review">
         <div class="review-head">
           <div>
             <p class="panel-kicker">复习站</p>
@@ -257,7 +266,7 @@
       </div>
     </section>
 
-    <section class="settings" aria-labelledby="settings-title">
+    <section class="settings" id="settings" aria-labelledby="settings-title">
       <div>
         <p class="panel-kicker">提醒规则</p>
         <h2 id="settings-title">让它主动，但有分寸</h2>
