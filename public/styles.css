@@ -1260,3 +1260,88 @@ footer {
     font-size: 12px;
   }
 }
+
+
+/* 科技感增强（仅视觉，不改布局结构） */
+body {
+  background-color: var(--paper);
+  background-image: radial-gradient(rgba(46, 101, 121, 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.hero {
+  position: relative;
+  background-color: var(--ink);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 38px 38px;
+}
+
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 42%, rgba(255, 255, 255, 0.06) 50%, transparent 58%);
+  background-size: 220% 100%;
+  animation: hero-sheen 10s linear infinite;
+}
+
+@keyframes hero-sheen {
+  from { background-position: 220% 0; }
+  to { background-position: -60% 0; }
+}
+
+.hero-copy { position: relative; z-index: 1; }
+
+.hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+
+.hero-chips span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.hero-chips span::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e9a15c;
+  box-shadow: 0 0 8px rgba(233, 161, 92, 0.9);
+}
+
+.panel-kicker {
+  letter-spacing: 0.16em;
+}
+
+.stats-cards strong {
+  font-family: "Consolas", "Cascadia Mono", "JetBrains Mono", monospace;
+  letter-spacing: 0.01em;
+}
+
+.task-count,
+.mode-badge,
+.review-window {
+  backdrop-filter: blur(6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero::after {
+    animation: none;
+    display: none;
+  }
+}
